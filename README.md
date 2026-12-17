@@ -16,6 +16,74 @@ installable PWA.
 
 ---
 
+## The brief (what was asked for)
+
+NoteFlow was built to this requirement:
+
+> A **mobile-first AI meeting assistant**. On the phone, the user opens a
+> screen, enters the meeting **subject**, **records** their voice, gets a
+> **transcript**, and the AI turns it into clean **note points**. The user can
+> **keep, edit or delete each point** individually, or keep/delete them all.
+> Drafts should **save automatically** so nothing is lost. Users can schedule
+> **meeting reminders** that fire as **push notifications on the phone even when
+> the app is closed**. Mobile-first UI with a bottom nav.
+
+**Constraints that shaped the build:**
+- **Keep Groq** for transcription and note generation (do not swap to OpenAI).
+- **No login** for the prototype — identify users per device instead.
+- Designed to move from local **SQLite** to **Supabase/Postgres** later.
+
+**Added during development (also implemented):**
+- **Set a reminder by voice** — speak it, AI extracts the title + date/time.
+- **5-minute idle auto-save** — a note/draft saves itself after 5 min of no input.
+- **Supabase-ready storage** — switch databases with one env var.
+
+## What's built, and where it lives in the code
+
+| What the user asked for | Where it's implemented |
+| --- | --- |
+| Voice capture wizard (subject → record → transcript → points) | [`src/app/voice/page.tsx`](src/app/voice/page.tsx) |
+| Recording (pause/resume, waveform, mic handling) | `RecordingStep` in `src/app/voice/page.tsx` |
+| Speech → text (Groq Whisper) | `backend/app/routes/transcription.py` → Groq |
+| Transcript → Decision/Action/Deadline points | [`backend/app/services/ai_notes_service.py`](backend/app/services/ai_notes_service.py) |
+| Per-point keep/edit/delete, Keep All / Delete All | `ReviewStep` in `src/app/voice/page.tsx` |
+| Saved, editable notes | [`src/app/notes/page.tsx`](src/app/notes/page.tsx), `backend/app/routes/notes.py` |
+| Auto-saving drafts (local) + "Continue draft" | [`src/lib/idb.ts`](src/lib/idb.ts), `src/components/DraftRecovery.tsx` |
+| **5-min idle auto-save** | [`src/lib/useIdleAutosave.ts`](src/lib/useIdleAutosave.ts) (used in voice + notes) |
+| Meetings: schedule/edit/complete/delete | [`src/app/meetings/page.tsx`](src/app/meetings/page.tsx), `backend/app/routes/meetings.py` |
+| Reminders fire when app is closed | [`backend/app/services/reminder_service.py`](backend/app/services/reminder_service.py) (APScheduler sweep) |
+| Push notifications (Web Push / VAPID) | [`backend/app/services/notification_service.py`](backend/app/services/notification_service.py), `src/lib/push.ts`, `public/sw.js` |
+| **Set a reminder by voice** | `VoiceMeetingModal` in `src/app/meetings/page.tsx` → `backend/app/services/ai_meeting_service.py` (`POST /meetings/parse`) |
+| Mobile bottom nav / PWA shell | `src/components/BottomNav.tsx`, `src/components/MobileShell.tsx`, `src/app/layout.tsx` |
+| Per-device identity (no auth) | [`src/lib/device.ts`](src/lib/device.ts), `backend/app/deps.py` (`X-Device-Id`) |
+| Data models / tables | [`backend/app/models.py`](backend/app/models.py) |
+| Swap SQLite ↔ Supabase | [`backend/app/database.py`](backend/app/database.py), `backend/app/config.py` |
+
+**Where notes are saved (data flow):**
+1. **While capturing** — every edit is written every ~0.5s to the phone's
+   **IndexedDB** (`noteflow` DB: `drafts` + `audio` stores). Powers draft
+   recovery and the 5-min idle auto-save.
+2. **On save** — kept points, meetings and reminders are sent to the backend and
+   stored in the **database** (SQLite file `backend/noteflow.db` by default, or
+   Supabase/Postgres when `DATABASE_URL` is set), scoped by device id.
+
+```
+ai-notes/
+├─ src/                      # Next.js frontend (App Router)
+│  ├─ app/                   #   pages: dashboard, voice, notes, meetings, settings
+│  ├─ components/            #   nav, shell, modals
+│  └─ lib/                   #   api client, device id, IndexedDB, push, idle-autosave
+├─ backend/                  # FastAPI backend
+│  └─ app/
+│     ├─ routes/             #   notes, meetings, reminders, drafts, push, transcription
+│     ├─ services/           #   AI notes, AI meeting-parse, reminders, notifications
+│     ├─ models.py           #   SQLAlchemy tables
+│     └─ database.py         #   engine (SQLite or Supabase/Postgres)
+└─ public/                   # manifest + service worker (PWA/push)
+```
+
+---
+
 ## 1. Backend
 
 ```bash
@@ -28,8 +96,10 @@ pip install -r requirements.txt
 Set your Groq key in `backend/.env`:
 
 ```
-Groq_API_KEY=your_groq_key_here
+GROQ_API_KEY=your_groq_key_here
 ```
+
+(See `backend/.env.example` for all settings.)
 
 Run it (port 8001, reachable from your phone on the same Wi-Fi):
 
@@ -41,9 +111,11 @@ On first start it creates `noteflow.db` (SQLite) and a `vapid_private.pem`
 keypair for push. Health check: http://localhost:8001/health
 
 ### Switch to Postgres / Supabase
-Set `DATABASE_URL` in `backend/.env`, e.g.
-`DATABASE_URL=postgresql+psycopg://user:pass@host:5432/dbname`
-(install `psycopg[binary]`), then restart. Tables are created automatically.
+Set `DATABASE_URL` in `backend/.env` to your Supabase connection string
+(Supabase → **Connect → Connection string → URI**, Transaction or Session
+pooler), then restart. Tables are created automatically on startup. The
+`psycopg` driver is already in `requirements.txt`, and any URL scheme
+(`postgres://`, `postgresql://`, `postgresql+psycopg://`) is accepted.
 
 ## 2. Frontend
 
@@ -80,8 +152,13 @@ just works. To override, set `NEXT_PUBLIC_API_URL` in `.env.local`.
   **Keep All & Save** / **Delete All** (confirmed). Only kept points are saved.
 - **Automatic drafts** in IndexedDB with autosave + "Continue draft" recovery;
   recorded audio is persisted locally the moment you stop.
+- **5-minute idle auto-save:** if you stop interacting for 5 minutes, the note is
+  saved automatically (voice review and manual composer).
 - **Meetings & reminders:** schedule, edit, complete, delete; multiple reminder
   timings; UTC storage with your local timezone.
+- **Set a reminder by voice:** tap **Speak** on Meetings, say it (e.g. "remind me
+  to call the client tomorrow at 3pm"), and Groq extracts the title + time and
+  pre-fills the form to confirm.
 - **PWA** with manifest, service worker and Web Push.
 
 ## Security note
@@ -93,6 +170,7 @@ Groq console.
 `POST /transcribe` · `POST /notes/generate` · `POST|GET /notes` ·
 `GET|PUT|DELETE /notes/{id}` · `PATCH /notes/{id}/points/{pid}` ·
 `POST|GET /meetings` · `GET|PUT|DELETE /meetings/{id}` ·
-`POST /meetings/{id}/complete` · `GET /reminders` · `POST|GET|DELETE /drafts` ·
+`POST /meetings/{id}/complete` · `POST /meetings/parse` (voice → meeting) ·
+`GET /reminders` · `POST|GET|DELETE /drafts` ·
 `GET /push/public-key` · `POST /push/subscribe` · `POST /push/unsubscribe` ·
 `POST /push/test`
