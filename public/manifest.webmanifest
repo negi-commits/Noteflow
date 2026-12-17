@@ -1,0 +1,19 @@
+{
+  "name": "NoteFlow — AI Meeting Notes",
+  "short_name": "NoteFlow",
+  "description": "Record meetings, transcribe with AI, and never miss a reminder.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1220",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+python-multipart
+python-dotenv
+openai
+pydantic-settings
+SQLAlchemy
+APScheduler
+pywebpush
+psycopg[binary]

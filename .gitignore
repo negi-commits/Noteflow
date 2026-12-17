@@ -1,0 +1,41 @@
+# ===== NoteFlow / AI Notes — .gitignore =====
+
+# ---- Node / Next.js (frontend) ----
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# ---- Python (backend) ----
+venv/
+.venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# ---- Secrets & local config (NEVER commit) ----
+.env
+.env.local
+.env.*.local
+backend/.env
+vapid_private.pem
+backend/vapid_private.pem
+
+# ---- Databases / local data ----
+*.db
+*.sqlite
+*.sqlite3
+
+# ---- Logs & OS cruft ----
+*.log
+.DS_Store
+Thumbs.db
+
+# ---- Editor ----
+.vscode/
+.idea/
