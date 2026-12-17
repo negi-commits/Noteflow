@@ -1,6 +1,6 @@
 # NoteFlow — AI Meeting Notes (mobile-first)
 
-Record meetings → transcribe with **Groq** → generate structured note points →
+Record meetings → transcribe with **Deepgram** → generate structured note points →
 keep/delete each point → save searchable notes. Schedule meetings and get
 **push reminders** even when the app is closed. Built mobile-first as an
 installable PWA.
@@ -8,8 +8,9 @@ installable PWA.
 - **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind.
 - **Backend:** FastAPI + SQLAlchemy (SQLite by default, Postgres/Supabase-ready),
   APScheduler (reminders), Web Push (VAPID).
-- **AI:** Groq — `whisper-large-v3-turbo` (speech-to-text) and
-  `openai/gpt-oss-120b` (transcript → points). No OpenAI required.
+- **Speech-to-text:** Deepgram (`nova-2`), via its raw REST endpoint (no SDK).
+- **AI note generation:** Groq `openai/gpt-oss-120b` (transcript → Decision/
+  Action/Deadline points). No OpenAI required.
 - **Auth:** none yet. Data is scoped per device via a local device id
   (`X-Device-Id`). This is the prototype's ownership boundary — not secure
   cross-device sync.
@@ -44,7 +45,7 @@ NoteFlow was built to this requirement:
 | --- | --- |
 | Voice capture wizard (subject → record → transcript → points) | [`src/app/voice/page.tsx`](src/app/voice/page.tsx) |
 | Recording (pause/resume, waveform, mic handling) | `RecordingStep` in `src/app/voice/page.tsx` |
-| Speech → text (Groq Whisper) | `backend/app/routes/transcription.py` → Groq |
+| Speech → text (Deepgram REST) | [`backend/app/services/transcription_service.py`](backend/app/services/transcription_service.py) |
 | Transcript → Decision/Action/Deadline points | [`backend/app/services/ai_notes_service.py`](backend/app/services/ai_notes_service.py) |
 | Per-point keep/edit/delete, Keep All / Delete All | `ReviewStep` in `src/app/voice/page.tsx` |
 | Saved, editable notes | [`src/app/notes/page.tsx`](src/app/notes/page.tsx), `backend/app/routes/notes.py` |
@@ -93,10 +94,11 @@ venv\Scripts\activate         # Windows   (source venv/bin/activate on macOS/Lin
 pip install -r requirements.txt
 ```
 
-Set your Groq key in `backend/.env`:
+Set your API keys in `backend/.env`:
 
 ```
-GROQ_API_KEY=your_groq_key_here
+DEEPGRAM_API_KEY=your_deepgram_key_here   # speech-to-text
+GROQ_API_KEY=your_groq_key_here           # AI note generation
 ```
 
 (See `backend/.env.example` for all settings.)

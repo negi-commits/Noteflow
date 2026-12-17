@@ -8,3 +8,4 @@ SQLAlchemy
 APScheduler
 pywebpush
 psycopg[binary]
+requests

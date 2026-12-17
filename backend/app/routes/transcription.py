@@ -1,8 +1,7 @@
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from openai import OpenAI, APIError
 
-from app.services.transcription_service import transcribe_audio
+from app.services.transcription_service import transcribe_audio, DeepgramError
 
 router = APIRouter()
 
@@ -65,15 +64,15 @@ async def transcribe(file: UploadFile = File(...)):
     except HTTPException:
         raise
 
-    except ValueError as error:
+    except DeepgramError as error:
         raise HTTPException(
-            status_code=500,
+            status_code=502,
             detail=str(error)
         )
 
-    except APIError as error:
+    except ValueError as error:
         raise HTTPException(
-            status_code=502,
+            status_code=500,
             detail=str(error)
         )
 

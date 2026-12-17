@@ -1,40 +1,76 @@
+"""Speech-to-text via Deepgram's REST endpoint (no SDK, raw HTTP).
+
+We POST the raw audio bytes straight to Deepgram's pre-recorded endpoint:
+    POST https://api.deepgram.com/v1/listen
+    Authorization: Token <DEEPGRAM_API_KEY>
+    Content-Type: <audio mime type>
+    body: <audio bytes>
+and read results.channels[0].alternatives[0].transcript from the JSON.
+"""
 
 import os
-from io import BytesIO
 from pathlib import Path
 
+import requests
 from dotenv import load_dotenv
-from openai import OpenAI
 
 # Load backend/.env
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(BACKEND_DIR / ".env")
 
+DEEPGRAM_URL = "https://api.deepgram.com/v1/listen"
 
-def transcribe_audio(audio_bytes: bytes, filename: str, content_type: str):
-    api_key = (
-        os.getenv("GROQ_API_KEY")
-        or os.getenv("Groq_API_KEY")
-        or os.getenv("OPENAI_API_KEY")
-    )
 
-    if not api_key:
-        raise ValueError("Groq_API_KEY is missing from backend/.env")
+class DeepgramError(RuntimeError):
+    """Raised when Deepgram is unreachable or returns an error."""
 
-    base_url = (
-        "https://api.groq.com/openai/v1"
-        if os.getenv("GROQ_API_KEY") or os.getenv("Groq_API_KEY")
-        else None
-    )
-    client = OpenAI(api_key=api_key, base_url=base_url)
 
-    result = client.audio.transcriptions.create(
-        model="whisper-large-v3-turbo",
-        file=(
-            filename,
-            BytesIO(audio_bytes),
-            content_type
-        ),
-    )
+def _api_key() -> str:
+    key = os.getenv("DEEPGRAM_API_KEY") or os.getenv("Deepgram_API_KEY")
+    if not key:
+        raise ValueError("DEEPGRAM_API_KEY is missing from backend/.env")
+    return key.strip()
 
-    return result.text
+
+def transcribe_audio(audio_bytes: bytes, filename: str, content_type: str) -> str:
+    if not audio_bytes:
+        raise ValueError("The uploaded recording is empty.")
+
+    api_key = _api_key()
+    params = {
+        "model": "nova-2",      # Deepgram's general-purpose model
+        "smart_format": "true",  # punctuation, capitalisation, numerals
+        "punctuate": "true",
+    }
+    headers = {
+        "Authorization": f"Token {api_key}",
+        "Content-Type": content_type or "audio/webm",
+    }
+
+    try:
+        resp = requests.post(
+            DEEPGRAM_URL,
+            params=params,
+            headers=headers,
+            data=audio_bytes,
+            timeout=120,
+        )
+    except requests.RequestException as exc:
+        raise DeepgramError(f"Could not reach Deepgram: {exc}")
+
+    if resp.status_code != 200:
+        detail = resp.text
+        try:
+            body = resp.json()
+            detail = body.get("err_msg") or body.get("reason") or body.get("message") or detail
+        except Exception:
+            pass
+        raise DeepgramError(f"Deepgram error ({resp.status_code}): {detail}")
+
+    data = resp.json()
+    try:
+        return (
+            data["results"]["channels"][0]["alternatives"][0]["transcript"] or ""
+        ).strip()
+    except (KeyError, IndexError, TypeError):
+        raise DeepgramError("Deepgram returned no transcript.")
