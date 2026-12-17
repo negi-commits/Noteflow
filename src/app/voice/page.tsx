@@ -13,6 +13,18 @@ import { formatClock } from "@/lib/format";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useIdleAutosave } from "@/lib/useIdleAutosave";
 
+// iOS WebKit can capture SILENCE in the 2nd+ MediaRecorder session when an
+// AudioContext is also attached to the same mic stream. The live level meter is
+// purely cosmetic, so we skip it on iOS to keep recordings reliable.
+function isIOS() {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1)
+  );
+}
+
 function uid() {
   return crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random()}`;
 }
@@ -446,7 +458,7 @@ function RecordingStep({
       recorder.start(1000); // collect data each second so a crash loses less
       setRecording(true);
       setPaused(false);
-      startMeter(stream);
+      if (!isIOS()) startMeter(stream);
     } catch (e) {
       const err = e as DOMException;
       if (err?.name === "NotAllowedError") {
@@ -485,7 +497,9 @@ function RecordingStep({
       const file = new File([blob], `recording.${ext}`, { type });
       const transcript = await transcribe(file);
       if (!transcript.trim()) {
-        setError("The recording was transcribed but came back empty. Please try again.");
+        setError(
+          "No speech was detected in that recording. Check your microphone isn't muted or blocked, speak a little closer, and try again. Your audio is saved."
+        );
         setProcessing(false);
         return;
       }
@@ -814,8 +828,12 @@ function ReviewStep({
         </div>
       )}
 
-      {/* Sticky bottom action bar */}
-      <div className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:left-64">
+      {/* Spacer so the last point isn't hidden behind the action bar + nav */}
+      <div className="h-28" aria-hidden />
+
+      {/* Action bar. On mobile it sits ABOVE the bottom nav (the nav is z-40 at
+          bottom-0 and used to cover these buttons, so taps never reached them). */}
+      <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 border-t border-slate-200 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] md:bottom-0 md:left-64">
         <div className="mx-auto flex max-w-2xl gap-3">
           <button
             onClick={() => setConfirmDelete(true)}
