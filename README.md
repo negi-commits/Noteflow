@@ -128,9 +128,9 @@ npm run dev
 
 Open http://localhost:3000 (the app opens straight on the dashboard — no login).
 
-The frontend finds the API automatically: it calls port **8001** on whatever
-host you load it from, so opening `http://<your-PC-LAN-IP>:3000` from a phone
-just works. To override, set `NEXT_PUBLIC_API_URL` in `.env.local`.
+The browser only ever talks to the Next.js site: Next proxies `/api/*` and
+`/health` to the backend at `BACKEND_ORIGIN` (default `http://localhost:8001`).
+One origin means no CORS and no mixed-content problems, locally or deployed.
 
 ## 3. Using it on a phone
 
@@ -145,6 +145,38 @@ just works. To override, set `NEXT_PUBLIC_API_URL` in `.env.local`.
 > Push needs HTTPS except on `localhost`. For real push on a phone over LAN
 > (plain http), use a tunnel such as `ngrok`/Cloudflare Tunnel to get HTTPS, or
 > deploy. Recording also needs HTTPS or localhost (browser mic policy).
+
+## 4. Deploy (Vercel frontend + Render backend)
+
+Vercel runs the Next.js frontend. The FastAPI backend can't run there: its
+reminder scheduler is a background job that must stay running, so it goes on an
+always-on host. [`render.yaml`](render.yaml) sets it up on Render
+(`backend/Procfile` also works on Railway).
+
+**Backend (Render):** New → Blueprint → pick this repo, then fill in the env vars:
+
+| Variable | Value |
+| --- | --- |
+| `DEEPGRAM_API_KEY` | your Deepgram key |
+| `GROQ_API_KEY` | your Groq key |
+| `DATABASE_URL` | Supabase connection string (pooler URI, `?sslmode=require`) |
+| `VAPID_SUBJECT` | `mailto:you@example.com` |
+| `VAPID_PRIVATE_KEY` | base64 of `backend/vapid_private.pem` (keeps existing phone subscriptions valid) |
+
+Copy the VAPID key to your clipboard without printing it (PowerShell, in the
+project folder):
+`[Convert]::ToBase64String([IO.File]::ReadAllBytes("backend\vapid_private.pem")) | Set-Clipboard`
+
+> Render's free plan sleeps after ~15 min idle, and a sleeping server sends no
+> reminders. `render.yaml` uses the paid `starter` plan for that reason.
+
+**Frontend (Vercel):** import the repo (framework auto-detected as Next.js),
+add `BACKEND_ORIGIN` = your Render URL (e.g. `https://noteflow-api.onrender.com`),
+and deploy. The proxy target is baked in at build time, so **redeploy after
+changing it**. No secrets go on Vercel.
+
+Check it worked: `https://<your-app>.vercel.app/health` should return
+`"status": "healthy"` from the backend.
 
 ## Features
 

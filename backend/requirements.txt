@@ -9,3 +9,4 @@ APScheduler
 pywebpush
 psycopg[binary]
 requests
+tzdata

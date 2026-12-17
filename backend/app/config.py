@@ -28,6 +28,10 @@ class Settings(BaseSettings):
 
     # --- Web Push (VAPID) --------------------------------------------------
     vapid_subject: str = "mailto:admin@noteflow.local"
+    # Optional: the VAPID private key (PEM text, or base64 of the PEM file).
+    # Set this on hosts with an ephemeral disk (Render, Railway, Fly) so the
+    # key survives redeploys; otherwise one is generated into vapid_private.pem.
+    vapid_private_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

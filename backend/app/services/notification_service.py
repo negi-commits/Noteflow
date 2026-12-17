@@ -35,6 +35,17 @@ def _derive_public_key(vapid: "Vapid") -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
+def _key_from_env() -> bytes | None:
+    """Return PEM bytes from VAPID_PRIVATE_KEY (PEM text or base64 PEM), if set."""
+    raw = (settings.vapid_private_key or "").strip()
+    if not raw:
+        return None
+    if "BEGIN" in raw:
+        # Env vars often carry literal "\n" instead of real newlines.
+        return raw.replace("\\n", "\n").encode("ascii") + b"\n"
+    return base64.b64decode(raw)
+
+
 def init_push() -> None:
     """Load or create VAPID keys. Safe to call on startup."""
     global _public_key, _available
@@ -42,6 +53,11 @@ def init_push() -> None:
         _available = False
         return
     try:
+        env_pem = _key_from_env()
+        if env_pem:
+            # Materialise the env key to the path pywebpush signs with.
+            PRIVATE_KEY_PATH.write_bytes(env_pem)
+            log.info("Loaded VAPID key from VAPID_PRIVATE_KEY")
         if PRIVATE_KEY_PATH.exists():
             vapid = Vapid.from_file(str(PRIVATE_KEY_PATH))
         else:
