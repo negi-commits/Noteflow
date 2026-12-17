@@ -50,7 +50,10 @@ def transcribe_audio(audio_bytes: bytes, filename: str, content_type: str) -> st
         "Authorization": f"Token {api_key}",
         "Content-Type": content_type or "audio/webm",
     }
-    log.info("Transcribe: %d bytes, content-type=%s", len(audio_bytes), content_type)
+    log.warning(
+        "Transcribe: %d bytes, content-type=%s, first-bytes=%s",
+        len(audio_bytes), content_type, audio_bytes[:12].hex(),
+    )
 
     try:
         resp = requests.post(
@@ -78,7 +81,7 @@ def transcribe_audio(audio_bytes: bytes, filename: str, content_type: str) -> st
         transcript = (alt.get("transcript") or "").strip()
         meta = data.get("metadata", {})
         detected = data["results"]["channels"][0].get("detected_language")
-        log.info(
+        log.warning(
             "Deepgram ok: chars=%d confidence=%s duration=%ss detected_language=%s",
             len(transcript), alt.get("confidence"), meta.get("duration"), detected,
         )
