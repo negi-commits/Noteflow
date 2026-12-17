@@ -8,6 +8,7 @@ We POST the raw audio bytes straight to Deepgram's pre-recorded endpoint:
 and read results.channels[0].alternatives[0].transcript from the JSON.
 """
 
+import logging
 import os
 from pathlib import Path
 
@@ -19,6 +20,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(BACKEND_DIR / ".env")
 
 DEEPGRAM_URL = "https://api.deepgram.com/v1/listen"
+
+log = logging.getLogger("noteflow.transcription")
 
 
 class DeepgramError(RuntimeError):
@@ -38,14 +41,16 @@ def transcribe_audio(audio_bytes: bytes, filename: str, content_type: str) -> st
 
     api_key = _api_key()
     params = {
-        "model": "nova-2",      # Deepgram's general-purpose model
-        "smart_format": "true",  # punctuation, capitalisation, numerals
+        "model": "nova-2",         # Deepgram's general-purpose model
+        "smart_format": "true",    # punctuation, capitalisation, numerals
         "punctuate": "true",
+        "detect_language": "true",  # handle non-English speech automatically
     }
     headers = {
         "Authorization": f"Token {api_key}",
         "Content-Type": content_type or "audio/webm",
     }
+    log.info("Transcribe: %d bytes, content-type=%s", len(audio_bytes), content_type)
 
     try:
         resp = requests.post(
@@ -69,8 +74,14 @@ def transcribe_audio(audio_bytes: bytes, filename: str, content_type: str) -> st
 
     data = resp.json()
     try:
-        return (
-            data["results"]["channels"][0]["alternatives"][0]["transcript"] or ""
-        ).strip()
+        alt = data["results"]["channels"][0]["alternatives"][0]
+        transcript = (alt.get("transcript") or "").strip()
+        meta = data.get("metadata", {})
+        detected = data["results"]["channels"][0].get("detected_language")
+        log.info(
+            "Deepgram ok: chars=%d confidence=%s duration=%ss detected_language=%s",
+            len(transcript), alt.get("confidence"), meta.get("duration"), detected,
+        )
+        return transcript
     except (KeyError, IndexError, TypeError):
         raise DeepgramError("Deepgram returned no transcript.")

@@ -14,7 +14,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.database import SessionLocal
 from app.models import Reminder, Meeting, PushSubscription
-from app.utils.datetime_utils import utcnow, iso_z, to_utc
+from app.utils.datetime_utils import utcnow, to_utc, friendly_local
 from app.services import notification_service
 
 log = logging.getLogger("noteflow.reminders")
@@ -33,10 +33,10 @@ def _dispatch(reminder: Reminder, db) -> None:
         return
 
     start_local = to_utc(meeting.start_time)
+    when = friendly_local(start_local, meeting.timezone or "UTC")
     payload = {
         "title": f"Upcoming: {meeting.title}",
-        "body": (reminder.offset_label or "Reminder")
-        + f" — starts {iso_z(start_local)}",
+        "body": f"{reminder.offset_label or 'Reminder'} — starts {when}",
         "data": {"meetingId": meeting.id, "url": "/meetings"},
     }
 
