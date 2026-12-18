@@ -26,11 +26,14 @@ function config() {
 
 async function storage(path: string, init: RequestInit = {}) {
   const { url, key } = config();
+  // New Supabase secret keys ("sb_secret_...") go in the apikey header only.
+  // Legacy service_role keys are JWTs ("eyJ...") and also work as a Bearer token.
+  const isJwt = key.startsWith("eyJ");
   return fetch(`${url}/storage/v1${path}`, {
     ...init,
     headers: {
-      Authorization: `Bearer ${key}`,
       apikey: key,
+      ...(isJwt ? { Authorization: `Bearer ${key}` } : {}),
       "Content-Type": "application/json",
       ...(init.headers ?? {}),
     },
