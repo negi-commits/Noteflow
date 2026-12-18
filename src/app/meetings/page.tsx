@@ -188,9 +188,17 @@ function VoiceMeetingModal({
     setError("");
     chunksRef.current = [];
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      // Reuse one mic stream per modal: re-opening it per take makes iPhone
+      // record silence from the second take on. Released when the modal closes.
+      const current = streamRef.current;
+      const usable = current?.getAudioTracks().some((t) => t.readyState === "live" && !t.muted);
+      const stream =
+        current && usable
+          ? current
+          : await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            });
+      if (stream !== current) current?.getTracks().forEach((t) => t.stop());
       streamRef.current = stream;
       const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
@@ -205,7 +213,7 @@ function VoiceMeetingModal({
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
       rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
+        // Mic stays open for a retry; the unmount effect releases it.
         const type = rec.mimeType || mime || "audio/webm";
         const blob = new Blob(chunksRef.current, { type });
         if (blob.size === 0) {
@@ -264,6 +272,9 @@ function VoiceMeetingModal({
         description: parsed.description,
         reminderMinutes: reminderMinutes.length ? reminderMinutes : [15],
       });
+      // Done with the mic: release it before showing the form.
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
       setStage("form");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not understand that. Please try again.");

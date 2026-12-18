@@ -30,8 +30,13 @@ export const POST = route(async (req) => {
   if (bytes.length > MAX_FILE_SIZE) throw new HttpError(413, "Audio file exceeds the 25 MB limit.");
 
   try {
-    const transcript = await transcribeBytes(bytes, type);
-    return json({ success: true, message: "Transcription completed successfully.", transcript });
+    const { transcript, duration } = await transcribeBytes(bytes, type);
+    return json({
+      success: true,
+      message: "Transcription completed successfully.",
+      transcript,
+      audio_seconds: duration,
+    });
   } catch (err) {
     if (err instanceof DeepgramError) throw new HttpError(502, err.message);
     throw err;

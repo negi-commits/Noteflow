@@ -23,8 +23,13 @@ export const POST = route(async (req) => {
 
   try {
     const url = await createSignedReadUrl(path);
-    const transcript = await transcribeUrl(url);
-    return json({ success: true, message: "Transcription completed successfully.", transcript });
+    const { transcript, duration } = await transcribeUrl(url);
+    return json({
+      success: true,
+      message: "Transcription completed successfully.",
+      transcript,
+      audio_seconds: duration,
+    });
   } catch (err) {
     if (err instanceof DeepgramError) throw new HttpError(502, err.message);
     throw err;

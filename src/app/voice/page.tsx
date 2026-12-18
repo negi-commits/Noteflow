@@ -12,6 +12,7 @@ import type { Draft, DraftPoint, WorkflowStage } from "@/lib/types";
 import { formatClock } from "@/lib/format";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useIdleAutosave } from "@/lib/useIdleAutosave";
+import { measureLevel, SILENCE_PEAK } from "@/lib/audioLevel";
 
 // iOS WebKit can capture SILENCE in the 2nd+ MediaRecorder session when an
 // AudioContext is also attached to the same mic stream. The live level meter is
@@ -370,6 +371,14 @@ function RecordingStep({
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState("");
   const [levels, setLevels] = useState<number[]>(Array(28).fill(6));
+  // Playable copy of the last recording, so the user can hear what was captured.
+  const [lastAudioUrl, setLastAudioUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
+    };
+  }, [lastAudioUrl]);
 
   useEffect(() => {
     if (!recording || paused) return;
@@ -415,15 +424,27 @@ function RecordingStep({
     }
   }
 
+  // Keep ONE microphone stream for every recording on this screen. Re-opening
+  // the mic for each take is what makes iPhone record silence from the second
+  // recording on. The stream is released when the user leaves this screen.
+  async function getMicStream(): Promise<MediaStream> {
+    const current = streamRef.current;
+    const usable = current?.getAudioTracks().some((t) => t.readyState === "live" && !t.muted);
+    if (current && usable) return current;
+    current?.getTracks().forEach((t) => t.stop()); // ended/interrupted (call, Siri…)
+    const fresh = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    streamRef.current = fresh;
+    return fresh;
+  }
+
   async function start() {
     setError("");
     chunksRef.current = [];
     setSeconds(0);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      streamRef.current = stream;
+      const stream = await getMicStream();
 
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
@@ -441,8 +462,9 @@ function RecordingStep({
       };
       recorder.onstop = async () => {
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
-        stream.getTracks().forEach((t) => t.stop());
+        // NOTE: the mic stream is intentionally kept open for the next take.
         audioCtxRef.current?.close().catch(() => {});
+        audioCtxRef.current = null;
         setRecording(false);
         setPaused(false);
         const type = recorder.mimeType || mimeType || "audio/webm";
@@ -451,6 +473,7 @@ function RecordingStep({
           setError("No audio was captured. Please try recording again.");
           return;
         }
+        setLastAudioUrl(URL.createObjectURL(blob));
         onAudio(blob); // persist immediately — never silently discard
         await upload(blob, type);
       };
@@ -497,9 +520,23 @@ function RecordingStep({
       const file = new File([blob], `recording.${ext}`, { type });
       const transcript = await transcribe(file);
       if (!transcript.trim()) {
-        setError(
-          "No speech was detected in that recording. Check your microphone isn't muted or blocked, speak a little closer, and try again. Your audio is saved."
-        );
+        // Work out WHY it was empty, so the message is actually useful.
+        const level = await measureLevel(blob);
+        if (level && level.peak < SILENCE_PEAK) {
+          setError(
+            isIOS()
+              ? "Your iPhone's microphone recorded silence. Close NoteFlow completely (swipe it away), reopen it, and try again. If it keeps happening, check Settings → Safari → Microphone is allowed."
+              : "Your microphone recorded silence. Check it isn't muted or blocked for this site, then try again."
+          );
+        } else if (level) {
+          setError(
+            "We heard audio but couldn't make out any words. Hold the phone closer, speak clearly, and try again. Use the player below to check what was recorded."
+          );
+        } else {
+          setError(
+            "No speech was detected in that recording. Check your microphone isn't muted or blocked, speak a little closer, and try again. Your audio is saved."
+          );
+        }
         setProcessing(false);
         return;
       }
@@ -516,14 +553,29 @@ function RecordingStep({
       <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
         <p className="text-sm font-medium text-slate-500">{draft.subject || "Untitled meeting"}</p>
 
-        <div className="relative mx-auto mt-6 flex h-28 w-28 items-center justify-center">
-          <div
-            className={`flex h-24 w-24 items-center justify-center rounded-full ${
-              recording && !paused ? "bg-red-600 recording-pulse" : "bg-blue-600"
-            } text-white`}
+        {/* The big centre mic IS the record button: tap to start, tap to stop. */}
+        <div className="relative mx-auto mt-6 flex h-32 w-32 items-center justify-center">
+          <button
+            type="button"
+            onClick={recording ? stop : start}
+            disabled={processing}
+            aria-label={recording ? "Stop and transcribe" : "Start recording"}
+            className={`flex h-28 w-28 items-center justify-center rounded-full text-white shadow-lg transition active:scale-95 disabled:opacity-70 ${
+              recording
+                ? paused
+                  ? "bg-amber-500 shadow-amber-500/30"
+                  : "bg-red-600 shadow-red-600/30 recording-pulse"
+                : "bg-blue-600 shadow-blue-600/30"
+            }`}
           >
-            <Mic size={40} />
-          </div>
+            {processing ? (
+              <Loader2 className="animate-spin" size={40} />
+            ) : recording ? (
+              <Square size={34} fill="currentColor" />
+            ) : (
+              <Mic size={44} />
+            )}
+          </button>
         </div>
 
         <p className="mt-6 text-4xl font-bold tabular-nums">{formatClock(seconds)}</p>
@@ -532,9 +584,9 @@ function RecordingStep({
             ? "Transcribing your recording…"
             : recording
             ? paused
-              ? "Paused"
-              : "Recording…"
-            : "Ready to record"}
+              ? "Paused — tap the button to stop"
+              : "Recording… tap the button to stop"
+            : "Tap the mic to start recording"}
         </p>
 
         {/* Waveform */}
@@ -549,11 +601,6 @@ function RecordingStep({
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          {!recording && !processing && (
-            <button onClick={start} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 font-semibold text-white active:scale-95">
-              <Mic size={18} /> Start recording
-            </button>
-          )}
           {recording && !paused && (
             <button onClick={pause} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-5 py-3.5 font-semibold active:scale-95">
               <Pause size={18} /> Pause
@@ -580,6 +627,13 @@ function RecordingStep({
           <div className="mt-5 flex items-start gap-2 rounded-xl bg-red-50 p-3 text-left text-sm text-red-700">
             <AlertCircle size={18} className="mt-0.5 shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {lastAudioUrl && !recording && !processing && (
+          <div className="mt-4 text-left">
+            <p className="mb-1.5 text-xs font-medium text-slate-500">Listen to your last recording</p>
+            <audio controls src={lastAudioUrl} className="w-full" />
           </div>
         )}
       </div>
