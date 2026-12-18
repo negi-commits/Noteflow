@@ -25,6 +25,7 @@ import { formatClock } from "@/lib/format";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useIdleAutosave } from "@/lib/useIdleAutosave";
 import { measureLevel, recentLevel, SILENCE_PEAK } from "@/lib/audioLevel";
+import { indianGreeting } from "@/lib/greeting";
 
 const SUBJECT_PROMPT = "What is the subject, Sir?";
 // Subject listening: stop when the person goes quiet after speaking.
@@ -141,6 +142,14 @@ export default function VoiceFlow() {
   const [busyText, setBusyText] = useState("");
   const [error, setError] = useState("");
   const [lastAudioUrl, setLastAudioUrl] = useState<string | null>(null);
+
+  // Re-check the time every minute so the greeting switches on time (IST)
+  // even if the app is left open.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setClock(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
 
   /* ---- drafts ----------------------------------------------------------- */
   const saveTimer = useRef<number | null>(null);
@@ -475,8 +484,7 @@ export default function VoiceFlow() {
     );
   }
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greeting = indianGreeting(new Date(clock));
   const isListening = stage === "subject" && phase === "listening";
   const isAsking = stage === "subject" && phase === "asking";
   const processing = stage === "transcript";
