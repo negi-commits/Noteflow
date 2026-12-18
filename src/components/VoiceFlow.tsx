@@ -26,6 +26,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import { useIdleAutosave } from "@/lib/useIdleAutosave";
 import { measureLevel, recentLevel, SILENCE_PEAK } from "@/lib/audioLevel";
 import { indianGreeting } from "@/lib/greeting";
+import { prepareSpeech, speak } from "@/lib/speech";
 
 const SUBJECT_PROMPT = "What is the subject, Sir?";
 // Subject listening: stop when the person goes quiet after speaking.
@@ -53,30 +54,17 @@ function pickMime() {
   return "";
 }
 
-/** Say something out loud (best effort; silently skipped where unsupported). */
-function speak(text: string): Promise<void> {
-  return new Promise((resolve) => {
-    try {
-      const synth = window.speechSynthesis;
-      if (!synth) return resolve();
-      let done = false;
-      const finish = () => {
-        if (!done) {
-          done = true;
-          resolve();
-        }
-      };
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1;
-      u.onend = finish;
-      u.onerror = finish;
-      synth.cancel();
-      synth.speak(u);
-      window.setTimeout(finish, 4000);
-    } catch {
-      resolve();
-    }
-  });
+/** Google Assistant-style dots: they wave while NoteFlow speaks, and stretch
+ *  into bars while it listens. */
+function AssistantDots({ mode }: { mode: "speaking" | "listening" }) {
+  const colors = ["#4285F4", "#EA4335", "#FBBC05", "#34A853"];
+  return (
+    <span className={`assistant-dots ${mode}`} aria-hidden>
+      {colors.map((c, i) => (
+        <span key={c} style={{ background: c, animationDelay: `${i * 0.12}s` }} />
+      ))}
+    </span>
+  );
 }
 
 /** "the subject is CRM update." -> "CRM update" */
@@ -142,6 +130,12 @@ export default function VoiceFlow() {
   const [busyText, setBusyText] = useState("");
   const [error, setError] = useState("");
   const [lastAudioUrl, setLastAudioUrl] = useState<string | null>(null);
+
+  // Fetch the spoken question (Deepgram voice) as soon as the screen opens, so
+  // it plays instantly on tap — iPhone only allows sound started by a tap.
+  useEffect(() => {
+    prepareSpeech(SUBJECT_PROMPT);
+  }, []);
 
   // Re-check the time every minute so the greeting switches on time (IST)
   // even if the app is left open.
@@ -520,8 +514,8 @@ export default function VoiceFlow() {
     ? paused
       ? "bg-amber-500 shadow-amber-500/30"
       : "bg-red-600 shadow-red-600/30 recording-pulse"
-    : isListening
-    ? "bg-indigo-600 shadow-indigo-600/30 recording-pulse"
+    : isAsking || isListening
+    ? "bg-white ring-1 ring-slate-200 shadow-slate-300/60"
     : "bg-blue-600 shadow-blue-600/30";
 
   return (
@@ -538,7 +532,11 @@ export default function VoiceFlow() {
         }
         className={`mt-8 flex h-36 w-36 items-center justify-center rounded-full text-white shadow-xl transition active:scale-95 disabled:opacity-80 ${tone}`}
       >
-        {processing || isAsking ? (
+        {isAsking ? (
+          <AssistantDots mode="speaking" />
+        ) : isListening ? (
+          <AssistantDots mode="listening" />
+        ) : processing ? (
           <Loader2 className="animate-spin" size={48} />
         ) : recording ? (
           <Square size={42} fill="currentColor" />

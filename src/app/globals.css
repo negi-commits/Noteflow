@@ -60,3 +60,38 @@ select {
 .recording-pulse {
   animation: pulse-ring 1.6s ease-out infinite;
 }
+
+/* Google Assistant-style dots: wave while NoteFlow speaks, stretch into bars
+   while it listens. */
+.assistant-dots {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 56px;
+}
+.assistant-dots span {
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+}
+.assistant-dots.speaking span {
+  animation: ga-wave 0.9s ease-in-out infinite;
+}
+.assistant-dots.listening span {
+  animation: ga-listen 1.1s ease-in-out infinite;
+}
+@keyframes ga-wave {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+@keyframes ga-listen {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(2.4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-dots span,
+  .recording-pulse {
+    animation: none;
+  }
+}

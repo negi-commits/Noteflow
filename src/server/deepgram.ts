@@ -85,6 +85,35 @@ export function transcribeUrl(url: string) {
   return withFallback(JSON.stringify({ url }), "application/json");
 }
 
+// ---------------------------------------------------------------------------
+// Text-to-speech (Deepgram Aura): NoteFlow's spoken questions, e.g.
+// "What is the subject, Sir?". Returns MP3 bytes.
+// ---------------------------------------------------------------------------
+
+const SPEAK_URL = "https://api.deepgram.com/v1/speak";
+
+export async function synthesize(text: string): Promise<ArrayBuffer> {
+  // "Luna": a warm, friendly, natural female voice, close to Google Assistant.
+  // Change with DEEPGRAM_TTS_MODEL (e.g. aura-2-thalia-en, aura-2-asteria-en).
+  const model = process.env.DEEPGRAM_TTS_MODEL?.trim() || "aura-2-luna-en";
+  let res: Response;
+  try {
+    res = await fetch(`${SPEAK_URL}?model=${encodeURIComponent(model)}`, {
+      method: "POST",
+      headers: { Authorization: `Token ${env.deepgramKey()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+  } catch (err) {
+    throw new DeepgramError(`Could not reach Deepgram: ${(err as Error).message}`);
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const detail = body?.err_msg || body?.reason || body?.message || `HTTP ${res.status}`;
+    throw new DeepgramError(`Deepgram speech error (${res.status}): ${detail}`);
+  }
+  return res.arrayBuffer();
+}
+
 // Audio types the recorder can produce (and Deepgram accepts).
 export const ALLOWED_AUDIO_TYPES = new Set([
   "audio/webm",
