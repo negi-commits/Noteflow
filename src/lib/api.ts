@@ -107,10 +107,17 @@ async function transcribeViaStorage(file: File): Promise<string> {
 
 // ---- Notes ------------------------------------------------------------------
 export function generatePoints(transcript: string, subject?: string) {
-  return request<{ subject: string | null; points: string[]; model: string }>(
-    "/api/notes/generate",
-    { method: "POST", body: JSON.stringify({ transcript, subject }) }
-  );
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  return request<{
+    subject: string | null;
+    points: string[];
+    model: string;
+    title: string;
+    meetings: { title: string; start_time: string; time_given: boolean }[];
+  }>("/api/notes/generate", {
+    method: "POST",
+    body: JSON.stringify({ transcript, subject, now: new Date().toISOString(), timezone }),
+  });
 }
 
 export function saveNote(payload: {

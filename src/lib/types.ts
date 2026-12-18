@@ -62,9 +62,21 @@ export interface DraftPoint {
   status: PointStatus;
 }
 
+// A meeting the AI heard in the recording ("let's meet Monday at 4"), waiting
+// for the user to approve (schedule + 15-min reminder) or decline.
+export interface SuggestedMeeting {
+  id: string;
+  title: string;
+  start_time: string; // ISO with offset
+  time_given: boolean; // false = no time was said; 10:00 was assumed
+  status: "pending" | "approved" | "declined";
+  meetingId?: string; // set once scheduled
+}
+
 export interface Draft {
   id: string;
   subject: string;
+  meetings?: SuggestedMeeting[];
   meetingDate: string;
   meetingTime: string;
   participants: string;

@@ -42,7 +42,12 @@ NoteFlow was built to this requirement:
   backend was migrated into Next.js route handlers).
 
 **Added during development (also implemented):**
-- **Set a reminder by voice** — speak it, AI extracts the title + date/time.
+- **Voice-first, minimal input** — tap the mic, NoteFlow asks "What is the
+  subject, Sir?", you answer by voice and the recording starts by itself. Date
+  and time are captured automatically; notes are written automatically.
+- **AI-scheduled meetings** — meetings mentioned in a recording ("review call
+  Monday at 4") are offered for Approve / Decline during review; approving
+  schedules them with a push reminder 15 minutes before.
 - **5-minute idle auto-save** — a note/draft saves itself after 5 min of no input.
 - **Long recordings** — files over Vercel's upload limit go via Supabase Storage.
 
@@ -50,15 +55,15 @@ NoteFlow was built to this requirement:
 
 | Feature | UI | Server |
 | --- | --- | --- |
-| Voice capture wizard (subject → record → transcript → points) | [`src/app/voice/page.tsx`](src/app/voice/page.tsx) | — |
-| Speech → text | `RecordingStep` in `voice/page.tsx` | [`api/transcribe`](src/app/api/transcribe/route.ts), [`server/deepgram.ts`](src/server/deepgram.ts) |
+| Home = record button: spoken subject → auto-record → auto notes | [`components/VoiceFlow.tsx`](src/components/VoiceFlow.tsx) (used by `/` and `/voice`) | — |
+| Speech → text | `VoiceFlow.tsx` | [`api/transcribe`](src/app/api/transcribe/route.ts), [`server/deepgram.ts`](src/server/deepgram.ts) |
 | Long recordings (> ~4 MB) | `transcribe()` in [`lib/api.ts`](src/lib/api.ts) | [`api/transcribe/upload-url`](src/app/api/transcribe/upload-url/route.ts), [`from-storage`](src/app/api/transcribe/from-storage/route.ts), [`server/storage.ts`](src/server/storage.ts) |
-| Transcript → Decision/Action/Deadline points | `ReviewStep` in `voice/page.tsx` | [`api/notes/generate`](src/app/api/notes/generate/route.ts), [`server/ai.ts`](src/server/ai.ts) |
+| Transcript → points + title + meeting suggestions | `ReviewStep` in `VoiceFlow.tsx` | [`api/notes/generate`](src/app/api/notes/generate/route.ts), [`server/ai.ts`](src/server/ai.ts) |
+| Approve / Decline suggested meetings (15-min reminder) | `ReviewStep` in `VoiceFlow.tsx` | [`api/meetings`](src/app/api/meetings/route.ts) |
 | Saved, editable notes | [`src/app/notes/page.tsx`](src/app/notes/page.tsx) | [`api/notes/*`](src/app/api/notes), [`services/notes.ts`](src/server/services/notes.ts) |
 | Auto-saving drafts + "Continue draft" | [`lib/idb.ts`](src/lib/idb.ts), `DraftRecovery.tsx` | [`api/drafts/*`](src/app/api/drafts), [`services/drafts.ts`](src/server/services/drafts.ts) |
 | 5-min idle auto-save | [`lib/useIdleAutosave.ts`](src/lib/useIdleAutosave.ts) | — |
-| Meetings + reminders | [`src/app/meetings/page.tsx`](src/app/meetings/page.tsx) | [`api/meetings/*`](src/app/api/meetings), [`api/reminders/*`](src/app/api/reminders), [`services/meetings.ts`](src/server/services/meetings.ts) |
-| Set a reminder by voice | `VoiceMeetingModal` in `meetings/page.tsx` | [`api/meetings/parse`](src/app/api/meetings/parse/route.ts) → `server/ai.ts` |
+| Upcoming meetings (list + cancel) | [`src/app/meetings/page.tsx`](src/app/meetings/page.tsx) | [`api/meetings/*`](src/app/api/meetings), [`api/reminders/*`](src/app/api/reminders), [`services/meetings.ts`](src/server/services/meetings.ts) |
 | Push notifications | [`lib/push.ts`](src/lib/push.ts), [`public/sw.js`](public/sw.js) | [`api/push/*`](src/app/api/push), [`server/push.ts`](src/server/push.ts) |
 | Reminders fire when the app is closed | — | [`api/cron/reminders`](src/app/api/cron/reminders/route.ts), [`services/reminderSweep.ts`](src/server/services/reminderSweep.ts) |
 | Server status (Settings page) | [`src/app/settings/page.tsx`](src/app/settings/page.tsx) | [`/health`](src/app/health/route.ts) |
@@ -153,19 +158,21 @@ same header).
 
 ## Features
 
-- **Voice capture wizard:** meeting subject → record (pause/resume/stop,
-  waveform, mic-permission handling) → editable transcript → AI points.
+- **One-tap capture:** tap the mic → NoteFlow asks the subject out loud → say
+  it → recording starts automatically (pause/resume, tap to stop) → transcript
+  and AI points are produced automatically. Date/time are recorded for you.
+- **Meetings scheduled by AI:** while you review the points, NoteFlow shows any
+  meeting it heard ("Schedule *Client review call* on Mon 21 Dec, 4:00 PM?").
+  Approve schedules it with a reminder 15 minutes before; Decline drops it.
 - **Per-point Keep / Delete / Edit** with Pending/Kept/Deleted status, plus
   **Keep All & Save** / **Delete All** (confirmed). Only kept points are saved.
 - **Automatic drafts** in IndexedDB with autosave + "Continue draft" recovery;
   recorded audio is persisted locally the moment you stop.
 - **5-minute idle auto-save:** if you stop interacting for 5 minutes, the note is
   saved automatically (voice review and manual composer).
-- **Meetings & reminders:** schedule, edit, complete, delete; multiple reminder
-  timings; UTC storage, shown in your local timezone.
-- **Set a reminder by voice:** tap **Speak** on Meetings, say it (e.g. "remind me
-  to call the client tomorrow at 3pm"), and Groq extracts the title + time and
-  pre-fills the form to confirm.
+- **Upcoming meetings:** the Meetings tab lists only upcoming meetings, each with
+  its reminder status; cancel one with the bin icon. Stored in UTC, shown in
+  your local time zone.
 - **PWA** with manifest, service worker and Web Push.
 
 ## Security note

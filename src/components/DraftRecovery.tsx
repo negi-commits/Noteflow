@@ -11,8 +11,17 @@ import type { Draft } from "@/lib/types";
 // (that page handles its own resume).
 export default function DraftRecovery() {
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [capturing, setCapturing] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+
+  // The capture screen announces when a recording is in progress; hide the
+  // banner then so it doesn't sit on top of the recorder.
+  useEffect(() => {
+    const on = (e: Event) => setCapturing(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener("noteflow:capture", on);
+    return () => window.removeEventListener("noteflow:capture", on);
+  }, []);
 
   useEffect(() => {
     if (pathname.startsWith("/voice")) {
@@ -29,7 +38,7 @@ export default function DraftRecovery() {
     };
   }, [pathname]);
 
-  if (!draft) return null;
+  if (!draft || capturing) return null;
 
   return (
     <div className="mx-auto mb-4 max-w-2xl rounded-2xl border border-amber-200 bg-amber-50 p-4">

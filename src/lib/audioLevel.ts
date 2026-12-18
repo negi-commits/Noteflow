@@ -41,3 +41,30 @@ export async function measureLevel(blob: Blob): Promise<AudioLevel | null> {
     return null; // format not decodable here; the caller falls back to a generic message
   }
 }
+
+/**
+ * Loudness of only the LAST `windowSec` seconds of a recording in progress.
+ * Used to notice when the person has finished speaking (voice activity), by
+ * decoding the chunks recorded so far — again without touching the live mic.
+ */
+export async function recentLevel(blob: Blob, windowSec = 0.6): Promise<number | null> {
+  try {
+    const Offline =
+      window.OfflineAudioContext ||
+      (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+        .webkitOfflineAudioContext;
+    if (!Offline) return null;
+    const ctx = new Offline(1, 16000, 16000);
+    const data = await blob.arrayBuffer();
+    const buffer: AudioBuffer = await new Promise((resolve, reject) =>
+      ctx.decodeAudioData(data, resolve, reject)
+    );
+    const samples = buffer.getChannelData(0);
+    const from = Math.max(0, samples.length - Math.floor(windowSec * buffer.sampleRate));
+    let peak = 0;
+    for (let i = from; i < samples.length; i += 2) peak = Math.max(peak, Math.abs(samples[i]));
+    return peak;
+  } catch {
+    return null;
+  }
+}

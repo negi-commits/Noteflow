@@ -51,8 +51,19 @@ Rules:
   prefix that point with "Decision:", "Action:" or "Deadline:" respectively.
 - Support English, Hindi and Hinglish input; keep the speaker's language.
 
+Also return:
+- "title": a short title for this meeting (3-7 words), in the speaker's language.
+- "meetings": every FUTURE meeting, call, review or follow-up that the transcript
+  says should happen on a specific day or date. Resolve relative dates ("tomorrow",
+  "next Monday", "on the 20th", "day after tomorrow") against the CURRENT datetime and
+  TIMEZONE given. For each one:
+    {"title": short name of that meeting,
+     "start_time": full ISO-8601 timestamp WITH the timezone offset of TIMEZONE,
+     "time_given": true if a time of day was said, false otherwise (then use 10:00)}
+  Only future dates. Never invent meetings. If there are none, return [].
+
 Return ONLY valid JSON of the exact shape:
-{"points": ["first point", "second point", ...]}
+{"title": "...", "points": ["first point", ...], "meetings": [ ... ]}
 No prose, no markdown, no extra keys.`;
 
 /** Best-effort extraction of point strings from model output. */
@@ -74,16 +85,78 @@ function coercePoints(raw: string): string[] {
     .filter((l) => l && !l.startsWith("{") && !l.startsWith("}"));
 }
 
+/**
+ * The next 14 days with weekday names, in the user's time zone, e.g.
+ * "Fri 2026-12-18 (today), Sat 2026-12-19 (tomorrow), Sun 2026-12-20, ...".
+ * Language models are unreliable at weekday arithmetic ("next Monday");
+ * giving them the calendar turns it into a lookup.
+ */
+function calendarFor(nowIso: string, timeZone: string): string {
+  const start = new Date(nowIso);
+  const fmt = (d: Date) => {
+    try {
+      const wd = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short" }).format(d);
+      const ymd = new Intl.DateTimeFormat("en-CA", { timeZone }).format(d); // YYYY-MM-DD
+      return `${wd} ${ymd}`;
+    } catch {
+      return d.toISOString().slice(0, 10);
+    }
+  };
+  return Array.from({ length: 14 }, (_, i) => {
+    const label = fmt(new Date(start.getTime() + i * 86_400_000));
+    return i === 0 ? `${label} (today)` : i === 1 ? `${label} (tomorrow)` : label;
+  }).join(", ");
+}
+
+export type SuggestedMeeting = { title: string; start_time: string; time_given: boolean };
+
+/** Keep only well-formed meetings that are actually in the future. */
+function coerceMeetings(raw: unknown, now: Date): SuggestedMeeting[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: SuggestedMeeting[] = [];
+  for (const m of raw) {
+    const title = String((m as { title?: unknown })?.title ?? "").trim();
+    const start = String((m as { start_time?: unknown })?.start_time ?? "").trim();
+    const when = new Date(start);
+    if (!title || !start || Number.isNaN(when.getTime()) || when.getTime() <= now.getTime()) continue;
+    const key = `${title.toLowerCase()}|${when.toISOString()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, start_time: start, time_given: Boolean((m as { time_given?: unknown }).time_given) });
+  }
+  return out.slice(0, 5);
+}
+
 export async function generatePoints(
   transcript: string,
-  subject?: string | null
-): Promise<{ points: string[]; model: string }> {
+  subject?: string | null,
+  opts: { now?: string | null; timezone?: string | null } = {}
+): Promise<{ points: string[]; model: string; title: string; meetings: SuggestedMeeting[] }> {
   const t = (transcript ?? "").trim();
   if (!t) throw new AiInputError("Transcript is empty.");
-  const user = subject ? `Meeting subject: ${subject}\n\nTranscript:\n${t}` : t;
-  const points = coercePoints(await chatJson(NOTES_PROMPT, user, 0.2));
+  const nowIso = opts.now || new Date().toISOString();
+  const tz = opts.timezone || "UTC";
+  const user =
+    `Current datetime: ${nowIso}\nTimezone: ${tz}\n` +
+    `Calendar (use it to resolve weekdays): ${calendarFor(nowIso, tz)}\n` +
+    (subject ? `Meeting subject: ${subject}\n` : "") +
+    `\nTranscript:\n${t}`;
+
+  const raw = await chatJson(NOTES_PROMPT, user, 0.2);
+  const points = coercePoints(raw);
   if (!points.length) throw new AiInputError("The AI returned no usable points. Please try again.");
-  return { points, model: env.groqModel() };
+
+  let title = "";
+  let meetings: SuggestedMeeting[] = [];
+  try {
+    const data = JSON.parse(raw);
+    title = String(data?.title ?? "").trim();
+    meetings = coerceMeetings(data?.meetings, new Date(nowIso));
+  } catch {
+    /* points came from the line fallback; no title/meetings */
+  }
+  return { points, model: env.groqModel(), title, meetings };
 }
 
 // ---------------------------------------------------------------------------
@@ -114,7 +187,9 @@ export async function parseMeeting(transcript: string, nowIso: string, timezone:
 
   const raw = await chatJson(
     MEETING_PROMPT,
-    `Current datetime: ${nowIso}\nTimezone: ${timezone}\nInstruction: ${t}`,
+    `Current datetime: ${nowIso}\nTimezone: ${timezone}\n` +
+      `Calendar (use it to resolve weekdays): ${calendarFor(nowIso, timezone)}\n` +
+      `Instruction: ${t}`,
     0.1
   );
   let data: Record<string, unknown>;
