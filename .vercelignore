@@ -1,8 +1,0 @@
-# Vercel hosts only the Next.js frontend; the FastAPI backend is deployed
-# separately (see render.yaml). Keep it and local artefacts out of the upload.
-backend/
-venv/
-.venv/
-*.db
-*.pem
-render.yaml

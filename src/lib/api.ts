@@ -7,17 +7,8 @@ import type {
   PointStatus,
 } from "./types";
 
-// Resolve the backend base URL.
-// Default: same origin ("") — the Next.js server proxies /api and /health to
-// the FastAPI backend (see next.config.ts rewrites). This keeps everything on
-// one origin, so a single HTTPS tunnel or deploy works with no CORS or
-// mixed-content problems, and it works unchanged on a phone.
-// Override with NEXT_PUBLIC_API_URL only to target a separate API origin.
-export function apiBase(): string {
-  const configured = process.env.NEXT_PUBLIC_API_URL;
-  if (configured) return configured.replace(/\/$/, "");
-  return "";
-}
+// The API lives in this same Next.js app (src/app/api/*), so every request is
+// same-origin: no base URL, no CORS, and it works unchanged on a phone.
 
 export class ApiError extends Error {
   status: number;
@@ -36,18 +27,29 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(`${apiBase()}${path}`, { ...init, headers });
+    res = await fetch(path, { ...init, headers });
   } catch {
-    throw new ApiError(
-      "Cannot reach the server. Make sure the backend is running.",
-      0
-    );
+    throw new ApiError("Cannot reach the server. Check your connection and try again.", 0);
   }
 
   if (res.status === 204) return undefined as T;
 
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: { detail?: unknown; message?: unknown } | null = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Not JSON (e.g. a platform error page). Never surface raw HTML/text.
+    if (!res.ok) {
+      throw new ApiError(
+        res.status === 413
+          ? "That recording is too large to upload."
+          : `The server returned an error (${res.status}). Please try again.`,
+        res.status
+      );
+    }
+    throw new ApiError("The server returned an unexpected response.", res.status);
+  }
 
   if (!res.ok) {
     const detail =
@@ -61,12 +63,44 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 // ---- Transcription ----------------------------------------------------------
+// Vercel functions accept request bodies up to 4.5 MB (~3 min of audio), so
+// larger recordings are uploaded straight to Supabase Storage via a signed URL
+// and transcribed from there.
+const DIRECT_UPLOAD_LIMIT = 4_000_000;
+
 export async function transcribe(file: File): Promise<string> {
+  if (file.size > DIRECT_UPLOAD_LIMIT) return transcribeViaStorage(file);
   const form = new FormData();
   form.append("file", file);
   const data = await request<{ transcript: string }>("/api/transcribe", {
     method: "POST",
     body: form,
+  });
+  return data.transcript || "";
+}
+
+async function transcribeViaStorage(file: File): Promise<string> {
+  const contentType = file.type || "audio/webm";
+  const { uploadUrl, path } = await request<{ uploadUrl: string; path: string }>(
+    "/api/transcribe/upload-url",
+    { method: "POST", body: JSON.stringify({ contentType }) }
+  );
+
+  let put: Response;
+  try {
+    put = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": contentType, "x-upsert": "false" },
+      body: file,
+    });
+  } catch {
+    throw new ApiError("Uploading the recording failed. Check your connection and try again.", 0);
+  }
+  if (!put.ok) throw new ApiError(`Uploading the recording failed (${put.status}).`, put.status);
+
+  const data = await request<{ transcript: string }>("/api/transcribe/from-storage", {
+    method: "POST",
+    body: JSON.stringify({ path }),
   });
   return data.transcript || "";
 }

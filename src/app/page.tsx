@@ -68,7 +68,7 @@ export default function Dashboard() {
       {offline && (
         <div className="mt-4 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
           <WifiOff size={18} className="mt-0.5 shrink-0" />
-          <span>Can’t reach the backend. Start it with <code>uvicorn app.main:app --port 8001</code> in the <code>backend</code> folder.</span>
+          <span>Can’t reach the server right now. Check your connection — Settings shows which service is down.</span>
         </div>
       )}
 
